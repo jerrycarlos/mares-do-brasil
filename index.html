@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-api="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marés do Brasil</title>
+<meta name="claude:search" content="Portal de marés do litoral brasileiro com mapa interativo. A pessoa escolhe região, estado, praia, porto ou toca em qualquer ponto da costa e vê o nível previsto agora, ou abre direto no ponto mais perto de onde está, a curva do dia, a tábua por data e o mês inteiro. Visual de carta náutica, com régua de maré. Também: tábua de marés, maré alta, maré baixa, preamar e baixa-mar.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,75..125,400..800;1,75..125,400..800&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* Carta náutica: terra em camurça, mar em azul raso, anotações em magenta */
+:root{color-scheme:light dark;
+--papel:light-dark(#ffffff,#0a1a21);--tinta:light-dark(#10262f,#e8f1f3);--suave:light-dark(#4b626c,#9fb5bd);--fio:light-dark(#d5dfe3,#21404c);
+--mar:light-dark(#dff1f6,#0c2b39);--raso:light-dark(#a9dbea,#17506a);--terra:light-dark(#f2dca0,#3b331e);--terra2:light-dark(#f2dca0,#2c2717);--margem:light-dark(#6c5a26,#a8945a);--divisa:light-dark(#b0985a,#6d6039);
+--agua:light-dark(#0b6e99,#3aa6d4);--magenta:light-dark(#b0136f,#ff7cc4);--noite:light-dark(#10262f0d,#00000045)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--papel);color:var(--tinta);font:16px/1.5 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,dl,dd{margin:0;padding:0}h2,h3{line-height:1.1;font-weight:750}h3{font-size:20px}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--magenta);outline-offset:2px}
+a{color:var(--tinta);text-decoration-color:var(--magenta);text-underline-offset:3px}
+.num{font-variant-numeric:tabular-nums}.bt{min-height:44px;padding:0 14px;border:1.5px solid var(--tinta);border-radius:6px;background:none;font-weight:600}
+.bt:disabled{opacity:.35;cursor:default}.bt[aria-pressed=true]{background:var(--magenta);border-color:var(--magenta);color:light-dark(#fff,#21000f)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.topo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 10px;padding:10px 16px 12px;align-items:end;border-bottom:1.5px solid var(--tinta);position:relative;z-index:1200;background:var(--papel)}
+.topo h1{font-size:22px;line-height:1.1;font-weight:800;font-stretch:112%;grid-column:1/-1}
+.busca{grid-column:1/-1;position:relative}
+.topo input,.topo select,.data input{width:100%;height:44px;border:1.5px solid var(--tinta);border-radius:6px;background:var(--papel);padding:0 10px;font-size:16px}
+.topo label span{display:block;font-size:13px;color:var(--suave);line-height:1.3}
+#sug{position:absolute;inset:48px 0 auto;background:var(--papel);border:1.5px solid var(--tinta);border-radius:6px;max-height:min(52vh,380px);overflow:auto;list-style:none;box-shadow:0 10px 26px #0003}
+#sug li{padding:9px 12px;min-height:44px;cursor:pointer;display:flex;justify-content:space-between;gap:12px;align-items:center}
+#sug li+li{border-top:1px solid var(--fio)}#sug li[aria-selected=true],#sug li:hover{background:var(--mar)}
+#sug small{color:var(--suave);font-size:13px;text-align:end}
+@media(min-width:900px){.topo{grid-template-columns:auto minmax(200px,1fr) 230px 270px;gap:0 20px;min-height:72px;align-items:center}.topo h1,.busca{grid-column:auto}.topo h1{font-size:26px}.topo label{display:flex;align-items:center;gap:8px}.topo label span{flex:none}.topo select{flex:1}}
+</style>
+<header class="topo">
+  <h1>Marés do Brasil</h1>
+  <div class="busca">
+    <input id="busca" type="search" role="combobox" aria-expanded="false" aria-controls="sug" aria-autocomplete="list" autocomplete="off" aria-label="Buscar praia, cidade, porto ou coordenada" placeholder="Praia, cidade, porto ou coordenada">
+    <ul id="sug" role="listbox" hidden></ul>
+  </div>
+  <label><span>Região</span><select id="regiao"></select></label>
+  <label><span>Estado</span><select id="estado"></select></label>
+</header>
+
+<style>
+.mapaBox{position:relative;height:44svh;min-height:290px;background:var(--mar);border-bottom:1.5px solid var(--tinta);isolation:isolate}
+#mapa{position:absolute;inset:0;background:var(--mar);font-family:inherit;cursor:crosshair}
+.leaflet-container .leaflet-control-zoom{border:1.5px solid var(--tinta);border-radius:6px;overflow:hidden}
+.leaflet-container .leaflet-control-zoom a{width:40px;height:40px;line-height:38px;background:var(--papel);color:var(--tinta);border-color:var(--fio);font-size:22px}
+.leaflet-container .leaflet-control-zoom a.leaflet-disabled{color:var(--suave);background:var(--papel)}
+.leaflet-container .leaflet-control-attribution{background:color-mix(in srgb,var(--papel) 78%,transparent);color:var(--suave);font-size:13px;line-height:1.3;padding:2px 8px}
+.leaflet-control-attribution a{color:inherit}
+.est{position:absolute;width:0;height:0;pointer-events:none}
+.est i{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;border:2px solid var(--tinta);background:linear-gradient(to top,var(--agua) var(--p,0%),var(--papel) var(--p,0%))}
+.est b,.lugar{position:absolute;white-space:nowrap;line-height:1.15;text-shadow:0 0 3px var(--halo),0 0 3px var(--halo),0 0 3px var(--halo),0 0 2px var(--halo)}
+.est,.lugar,.uf,.oceano{--halo:light-dark(#fff,#08161c)}
+.est b{left:14px;top:-16px;font-size:14px;font-weight:700;color:var(--tinta)}.est.esq b{left:auto;right:14px;text-align:end}
+.est b span{display:block;font-weight:600;font-variant-numeric:tabular-nums}
+.est.so b{display:none}.est.sel i{box-shadow:0 0 0 3px var(--papel),0 0 0 6px var(--magenta)}.est.sel b{left:20px}.est.sel.esq b{left:auto;right:20px}.est.cima b,.est.sel.cima b{left:0;right:auto;top:-52px;transform:translateX(-50%);text-align:center}.est.sel{z-index:5}
+.lugar{font-size:13px;color:var(--tinta);left:7px;top:-8px}.lugar::before{content:"";position:absolute;left:-9px;top:6px;width:5px;height:5px;border-radius:50%;background:var(--margem)}
+.lugar.esq{left:auto;right:7px}.lugar.esq::before{left:auto;right:-9px}
+.uf{position:absolute;transform:translate(-50%,-50%);font-size:15px;font-weight:700;font-stretch:120%;color:var(--margem);white-space:nowrap}
+.oceano{position:absolute;transform:translate(-50%,-50%);font-style:italic;font-size:17px;color:var(--agua);white-space:nowrap}
+.perto{display:block;width:43px;height:43px;border:1.5px solid var(--tinta);border-radius:6px;background:var(--papel);padding:0;color:var(--tinta)}.perto svg{width:22px;height:22px;display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:2}.perto[aria-busy=true] svg{animation:pisca 1s infinite}
+.voce{position:absolute;left:-8px;top:-8px;width:16px;height:16px;border-radius:50%;background:var(--tinta);border:3px solid var(--papel);box-shadow:0 0 0 2px var(--tinta)}
+.alvo{position:absolute;left:-11px;top:-11px;width:22px;height:22px;border:3px solid var(--magenta);border-radius:50%;background:var(--papel);box-shadow:0 0 0 2px var(--papel)}
+.legenda{position:absolute;z-index:500;left:10px;bottom:10px;display:flex;gap:12px;background:var(--papel);border:1.5px solid var(--tinta);border-radius:6px;padding:5px 10px;font-size:13px;pointer-events:none}
+.legenda span{display:flex;align-items:center;gap:5px}.legenda i{width:13px;height:13px;border-radius:50%;border:2px solid var(--tinta)}.legenda i+i{background:var(--agua)}
+#aviso{position:absolute;z-index:600;left:10px;right:60px;top:10px;background:var(--tinta);color:var(--papel);border-radius:6px;padding:9px 12px;font-size:15px;line-height:1.35;max-width:420px}#aviso button{display:block;margin-top:8px;min-height:44px;padding:0 14px;border:1.5px solid var(--papel);border-radius:6px;background:none;color:var(--papel);font-weight:600}
+@media(min-width:900px){
+ body{height:100dvh;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 480px}.topo{grid-column:1/-1}
+ .mapaBox{height:auto;min-height:0;border:0;border-inline-end:1.5px solid var(--tinta)}#painel{overflow-y:auto}}
+@media(min-width:1280px){body{grid-template-columns:minmax(0,1fr) 540px}}
+</style>
+<section class="mapaBox" aria-label="Mapa do litoral">
+  <div id="mapa"></div>
+  <div class="legenda"><span><i></i>seca</span><span><i style="background:linear-gradient(to top,var(--agua) 50%,var(--papel) 50%)"></i>meia</span><span><i style="background:var(--agua)"></i>cheia</span></div>
+  <p id="aviso" role="status">Carregando as tábuas de maré…</p>
+</section>
+
+<main id="painel">
+<style>
+.agora{display:grid;grid-template-columns:minmax(0,1fr) 104px;background:var(--terra2);border-bottom:1.5px solid var(--tinta)}
+.agora>div{padding:16px 12px 18px 16px}
+.agora h2{font-size:30px;font-weight:800;line-height:1.05;overflow-wrap:anywhere}.agora .ref{font-size:15px;line-height:1.35;margin-top:4px}
+.quando{display:block;margin-top:16px;font-size:15px;font-weight:600}
+.valor{font-size:clamp(60px,19vw,84px);line-height:.95;font-weight:750;letter-spacing:-.03em;margin:2px 0 8px -3px;white-space:nowrap}.valor small{font-size:.42em;letter-spacing:0;font-weight:650;margin-inline-start:.12em}
+.rumo{font-size:19px;font-weight:700;line-height:1.25;display:flex;gap:7px;align-items:baseline}.rumo svg{flex:none;width:15px;height:15px;fill:var(--tinta);align-self:center}
+.prox{font-size:16px;line-height:1.4;margin-top:4px}
+#regua{width:104px;height:100%;min-height:290px;display:block;border-inline-start:1.5px solid var(--tinta);background:var(--papel)}
+#regua .ag{fill:var(--agua)}#regua .on{fill:var(--agua);opacity:.45;animation:onda 5s linear infinite}@keyframes onda{to{transform:translateX(-52px)}}
+#regua .hs{fill:light-dark(#fff,#dfe9ec);stroke:var(--tinta);stroke-width:1.5}#regua .mk{fill:#10262f}#regua text{font-size:13px;font-weight:700;fill:#10262f}
+#regua .ex{stroke:var(--magenta);stroke-width:2.5}
+@media(min-width:900px){.agora>div{padding:22px 16px 22px 24px}.valor{font-size:88px}.agora,#regua{--w:128px}.agora{grid-template-columns:minmax(0,1fr) 104px}}
+</style>
+<section class="agora" id="agora">
+  <div>
+    <h2 id="nome"></h2><p class="ref" id="ref"></p>
+    <span class="quando num" id="quando"></span>
+    <p class="valor" id="valor"></p>
+    <p class="rumo" id="rumo"></p>
+    <p class="prox num" id="prox"></p>
+  </div>
+  <svg id="regua" role="img" aria-label="Régua de maré"></svg>
+</section>
+
+<style>
+.sec{padding:20px 16px 22px;border-bottom:1.5px solid var(--tinta)}@media(min-width:900px){.sec{padding-inline:24px}}
+.data{display:flex;gap:6px}.data .ir{flex:none;width:44px;padding:0;font-size:22px;line-height:1}.data input{width:auto;flex:1 1 120px;padding:0 8px}.data #vivo{flex:0 1 auto;padding:0 11px;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:7px}@media(min-width:900px){.data{gap:8px}.data #vivo{flex:1 1 130px}}
+#vivo::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor}#vivo[aria-pressed=true]::before{animation:pisca 2s ease-in-out infinite}@keyframes pisca{50%{opacity:.25}}
+.curva{position:relative;margin:16px 0 4px;touch-action:pan-y;cursor:ew-resize;user-select:none;-webkit-user-select:none}
+.curva svg{display:block;width:100%;height:230px;overflow:visible}
+.curva .gr{stroke:var(--fio);stroke-width:1}.curva .nt{fill:var(--noite)}.curva .ar{fill:var(--agua);opacity:.16}.curva .li{fill:none;stroke:var(--agua);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.curva .nm{stroke:var(--suave);stroke-width:1.5;stroke-dasharray:6 4}.curva .pt{fill:var(--agua);stroke:var(--papel);stroke-width:2}
+.curva text{font-size:13px;fill:var(--suave);font-variant-numeric:tabular-nums}.curva .h{font-size:15px;font-weight:700;fill:var(--tinta)}
+.curva .cl{stroke:var(--magenta);stroke-width:2}.curva .cd{fill:var(--magenta);stroke:var(--papel);stroke-width:2.5}
+.linha{display:flex;gap:8px 16px;line-height:1.35;align-items:center;justify-content:space-between;font-size:15px;color:var(--suave)}
+.linha .bt{flex:none;color:var(--tinta)}.tab{width:100%;border-collapse:collapse;margin-top:14px;font-size:17px}.tab td{padding:9px 0;border-top:1px solid var(--fio)}.tab td:last-child{text-align:end}.tab .hr{font-weight:700;width:5.2em}
+.tab tr.seg td{border-top:2px solid var(--magenta)}.tab tr.seg .hr::after{content:" próxima";font-size:13px;color:var(--magenta);font-weight:600}.tab tr.seg .hr{width:8.6em}
+.fatos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}.fatos dt{font-size:13px;color:var(--suave)}.fatos dd{font-weight:650;line-height:1.25}
+#fonte{font-size:14px;color:var(--suave);margin-top:12px}.acoes{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+</style>
+<section class="sec" aria-label="Maré do dia">
+  <div class="data">
+    <button class="bt" id="vivo" aria-pressed="true">Ao vivo</button>
+    <button class="bt ir" id="ant" aria-label="Dia anterior">‹</button>
+    <input id="dia" type="date" min="2025-01-01" max="2027-12-31" aria-label="Escolher o dia">
+    <button class="bt ir" id="seg" aria-label="Próximo dia">›</button>
+  </div>
+  <div class="curva" id="curva" role="slider" tabindex="0" aria-label="Hora do dia" aria-valuemin="0" aria-valuemax="1439"><svg id="graf" aria-hidden="true"></svg></div>
+  <div class="linha"><span>Arraste a linha magenta para outra hora. O mapa acompanha.</span><button class="bt" id="tocar">Animar o dia</button></div>
+  <table class="tab num"><tbody id="tabua"></tbody></table>
+  <dl class="fatos"><div><dt>Amplitude do dia</dt><dd id="fAmp"></dd></div><div><dt>Nível médio</dt><dd id="fMed" class="num"></dd></div><div><dt>Lua</dt><dd id="fLua"></dd></div><div><dt>Sol</dt><dd id="fSol" class="num"></dd></div></dl>
+  <div class="acoes"><button class="bt" id="copiar">Copiar tábua do dia</button><a id="api" href="https://tabuamare.api.br/docs">Conferir na API (JSON)</a></div>
+  <p id="fonte" role="status" hidden></p>
+</section>
+
+<style>
+.meses{display:flex;align-items:center;justify-content:space-between;gap:10px}.meses div{display:flex;gap:8px}.meses .bt{width:44px;padding:0;font-size:22px}
+#barras{display:flex;height:150px;margin-top:14px;position:relative}
+#barras button{flex:1 1 0;height:100%;border:0;background:none;padding:0;position:relative}
+#barras button i{position:absolute;left:1.5px;right:1.5px;max-width:14px;margin:auto;border-radius:4px;background:var(--agua);opacity:.55}
+#barras button:hover i{opacity:.85}#barras button[aria-current=date] i{opacity:1;background:var(--magenta)}
+#eixo,#luas{display:flex;font-size:13px;color:var(--suave);line-height:18px}#eixo span,#luas span{flex:1 1 0;text-align:center;white-space:nowrap;display:flex;justify-content:center}
+#luas{height:20px;margin-top:4px}#luas svg{width:15px;height:15px;overflow:visible;flex:none}
+#leitura{font-size:15px;margin-top:10px;min-height:3em}
+</style>
+<section class="sec" aria-label="Maré do mês">
+  <div class="meses"><h3 id="mesNome"></h3><div><button class="bt" id="mAnt" aria-label="Mês anterior">‹</button><button class="bt" id="mSeg" aria-label="Próximo mês">›</button></div></div>
+  <div id="barras"></div><div id="eixo" aria-hidden="true"></div><div id="luas" aria-hidden="true"></div>
+  <p id="leitura" class="num"></p>
+</section>
+
+<style>
+#lista{list-style:none;margin-top:10px}#lista button{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 10px;width:100%;text-align:start;background:none;border:0;border-top:1px solid var(--fio);padding:10px 0;align-items:center}
+#lista button:hover strong{text-decoration:underline;text-decoration-color:var(--magenta)}#lista i{grid-row:1/3;width:18px;height:18px;border-radius:50%;border:2px solid var(--tinta);background:linear-gradient(to top,var(--agua) var(--p,0%),var(--papel) var(--p,0%))}
+#lista strong{font-weight:650;line-height:1.25}#lista small{font-size:14px;color:var(--suave);line-height:1.3}#lista .n{font-weight:700;text-align:end}#lista .s{grid-column:3;text-align:end}
+#lista [aria-current=true] strong{color:var(--magenta)}
+.limites{background:var(--terra2)}.limites p{margin-top:10px;max-width:66ch}.limites ul{list-style:none;margin-top:12px;display:grid;gap:8px}
+</style>
+<section class="sec" aria-label="Estações da área escolhida">
+  <h3 id="listaTit"></h3><ul id="lista"></ul>
+</section>
+
+<section class="sec limites" style="border:0">
+  <h3>O que este nível significa</h3>
+  <p>É a previsão astronômica da Marinha do Brasil, não a leitura de um sensor. O valor ao vivo é calculado entre a última e a próxima maré da tábua. Vento, pressão e ressaca mudam o nível real e não entram na conta.</p>
+  <p>Praias e cidades sem estação usam a mais próxima, então o horário pode variar alguns minutos, e mais do que isso dentro de rios e baías. Não use para navegação.</p>
+  <p>Quando o navegador permite, sua localização serve só para achar o ponto mais próximo. Ela não sai do aparelho.</p>
+  <p>Cobertura: 55 estações no litoral e nas ilhas, de 1º de janeiro de 2025 a 31 de dezembro de 2027, da base aberta da Tábua de Maré API, extraída dos PDFs da Marinha.</p>
+  <ul>
+    <li><a href="https://www.marinha.mil.br/chm/tabuas-de-mare-6">Tábuas oficiais (Marinha, CHM)</a></li>
+    <li><a href="https://www.marinha.mil.br/chm/dados-do-segnav/dados-de-mare-mapa">Dados maregráficos medidos (CHM)</a></li>
+    <li><a href="https://tabuamare.api.br/docs">Tábua de Maré API</a></li>
+    <li><a href="https://www.cidadao.rn.gov.br/servicos/boletim-da-balneabilidade/">Balneabilidade das praias do RN (IDEMA)</a></li>
+  </ul>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i), MIN=60000, ANOS=[2025,2026,2027];
+const UFS={AP:['Amapá','N','ap02',1.6,-51.9],PA:['Pará','N','pa05',-3.2,-49.6],MA:['Maranhão','NE','ma01',-4.6,-45.2],PI:['Piauí','NE','pi01',-6.6,-42.4],CE:['Ceará','NE','ce02',-5.1,-39.5],RN:['Rio Grande do Norte','NE','rn04',-5.75,-36.5],PB:['Paraíba','NE','pb01',-7.12,-36.5],PE:['Pernambuco','NE','pe02',-8.35,-37.6],AL:['Alagoas','NE','al01',-9.55,-36.75],SE:['Sergipe','NE','se02',-10.6,-37.45],BA:['Bahia','NE','ba03',-12.6,-41.5],ES:['Espírito Santo','SE','es03',-19.6,-40.75],RJ:['Rio de Janeiro','SE','rj03',-22.2,-42.6],SP:['São Paulo','SE','sp02',-22.5,-48.6],PR:['Paraná','S','pr02',-24.7,-51.3],SC:['Santa Catarina','S','sc03',-27.3,-50.3],RS:['Rio Grande do Sul','S','rs01',-29.7,-53.2]};
+const REG={N:['Norte','pa05'],NE:['Nordeste','pe02'],SE:['Sudeste','rj03'],S:['Sul','sc03']};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'), dd=n=>String(n).padStart(2,'0');
+const plano=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const fm=(cm,d=2)=>(cm/100||0).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d}).replace('-','−');
+const fmt=(M,o)=>new Intl.DateTimeFormat('pt-BR',{timeZone:'UTC',...o}).format(new Date(M*MIN));
+const hm=M=>{const d=new Date(Math.round(M)*MIN);return dd(d.getUTCHours())+':'+dd(d.getUTCMinutes())};
+const diaDe=M=>Math.floor(M/1440)*1440, ano=M=>new Date(M*MIN).getUTCFullYear(), iso=M=>new Date(M*MIN).toISOString().slice(0,10);
+const dur=m=>{m=Math.max(0,Math.round(m));const h=Math.floor(m/60),r=m%60;return h?h+' h'+(r?' '+r+' min':''):r+' min'};
+const km=(a,b,c,d)=>{const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 12742*Math.asin(Math.sqrt(x))};
+const calmo=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const API=document.documentElement.dataset.api;let COSTA=[],MUNI=null,eu=null,mexeu=false,pedeCidade=false;
+let EST=[],PTS=[],E={},map,marc={},S={sel:null,u:Date.now()/MIN,vivo:true},chaveDia='',tocando=0,pintar=()=>{};
+
+/* ---------- dados ---------- */
+const D={},pend={};
+const json=u=>fetch(u).then(r=>{if(!r.ok)throw Error(u+' '+r.status);return r.json()});
+function carrega(y){return pend[y]||=json(`mares-${y}.json`).then(L=>{const m={},z=Date.UTC(y,0,1)/MIN;for(const r of L){const n=r.v.length/2,t=new Float64Array(n),v=new Int16Array(n);let a=z;for(let i=0;i<n;i++){t[i]=a+=r.v[2*i];v[i]=r.v[2*i+1]}m[r.id]={t,v,semi:E[r.id]?.semi}}D[y]=m}).catch(e=>{delete pend[y];throw e})}
+function antes(t,M){let a=0,b=t.length;while(a<b){const c=a+b>>1;t[c]<=M?a=c+1:b=c}return a-1}
+const tipo=(s,i)=>{const furo=j=>s.semi&&s.t[j+1]-s.t[j]>660,a=i&&!furo(i-1)?s.v[i-1]:null,b=i+1<s.v.length&&!furo(i)?s.v[i+1]:null,x=s.v[i];if((a===null||x>=a)&&(b===null||x>=b))return 'alta';if((a===null||x<=a)&&(b===null||x<=b))return 'baixa';return 'meio'};
+const NOME={alta:'Preamar',baixa:'Baixa-mar',meio:'Intermediária'};
+function nivel(id,M,y){const s=D[y]?.[id];if(!s)return null;const i=antes(s.t,M);if(i<0||i>=s.t.length-1)return null;const dt=s.t[i+1]-s.t[i];if(E[id].semi&&dt>660)return null;
+ const f=(M-s.t[i])/dt,a=s.v[i],b=s.v[i+1];return{h:(a+b)/2+(a-b)/2*Math.cos(Math.PI*f),tx:(b-a)/2*Math.PI*Math.sin(Math.PI*f)/dt*60,i,f,sobe:b>a,s}}
+const doDia=(id,M0)=>{const s=D[ano(M0)]?.[id],L=[];if(!s)return L;for(let i=antes(s.t,M0-.5)+1;i<s.t.length&&s.t[i]<M0+1440;i++)L.push({t:s.t[i],v:s.v[i],k:tipo(s,i)});return L};
+const faixaCache={};
+function faixas(id,y){return faixaCache[id+y]||=(()=>{const z=Date.UTC(y,0,1)/MIN,f=Date.UTC(y+1,0,1)/MIN,R=[];for(let d=z;d<f;d+=1440){const L=doDia(id,d).map(e=>e.v);R.push(L.length?Math.max(...L)-Math.min(...L):0)}return R.sort((a,b)=>a-b)})()}
+
+/* ---------- sol e lua ---------- */
+const rad=Math.PI/180,sn=x=>Math.sin(x*rad),cs=x=>Math.cos(x*rad);
+function sol(lat,lon,M0,tz){const n=Math.round((M0+720)/1440+2440587.5-2451545.0),J=n-lon/360,m=(357.5291+.98560028*J)%360,C=1.9148*sn(m)+.02*sn(2*m)+.0003*sn(3*m),l=(m+C+282.9372)%360,tr=2451545+J+.0053*sn(m)-.0069*sn(2*l),de=Math.asin(sn(l)*sn(23.44)),w=Math.acos((sn(-.833)-sn(lat)*Math.sin(de))/(cs(lat)*Math.cos(de)))/rad,L=j=>(j-2440587.5)*1440+tz*60;return[L(tr-w/360),L(tr+w/360)]}
+function lua(u){const T=(u/1440+2440587.5-2451545)/36525,d=297.8502+445267.1115*T,m=357.5291+35999.0503*T,p=134.9634+477198.8676*T;return((d+6.289*sn(p)-2.1*sn(m)+1.274*sn(2*d-p)+.658*sn(2*d)+.214*sn(2*p)+.11*sn(d))%360+360)%360}
+const FASE=['Nova','Crescente','Quarto crescente','Crescente gibosa','Cheia','Minguante gibosa','Quarto minguante','Minguante'];
+const faseNome=x=>FASE[x<8||x>352?0:x<82?1:x<98?2:x<172?3:x<188?4:x<262?5:x<278?6:7];
+
+/* ---------- seleção ---------- */
+const est=()=>E[S.sel.est], loc=()=>S.u+est().tz*60;
+const perto=(la,lo)=>EST.map(e=>({e,d:km(la,lo,e.lat,e.lon)})).sort((a,b)=>a.d-b.d)[0];
+const deEst=e=>({k:e.id,nome:e.nome,uf:e.uf,lat:e.lat,lon:e.lon,est:e.id,km:0});
+const slug=p=>plano(p.n).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-'+p.uf.toLowerCase();
+const dePt=p=>{const q=perto(p.lat,p.lon);return{k:slug(p),nome:p.n,uf:p.uf,lat:p.lat,lon:p.lon,est:q.e.id,km:q.d,mun:p.mun}};
+function deCoord(la,lo){const n=PTS.map(p=>({p,d:km(la,lo,p.lat,p.lon)})).sort((a,b)=>a.d-b.d)[0],q=perto(la,lo);if(Math.min(n.d,q.d)>90)return null;const g=q.d<n.d?q.e:n.p;return{k:'',nome:(Math.min(n.d,q.d)<3?'':'Perto de ')+(g.n||g.nome),uf:g.uf,lat:la,lon:lo,est:q.e.id,km:q.d,mun:g.mun,ponto:1}}
+function escolhe(s,voa,auto){if(!s)return;S.sel=s;if(!auto){mexeu=true;diz('')}$('estado').value=s.uf;if($('regiao').value&&$('regiao').value!==UFS[s.uf][1]){$('regiao').value=UFS[s.uf][1];estados()}$('estado').value=s.uf;
+ if(!auto)try{localStorage.mare=JSON.stringify(s);history.replaceState(null,'',s.k?'#'+s.k:location.pathname+location.search)}catch{}
+ if(voa&&map){const z=Math.max(map.getZoom(),9);mover(()=>map.setView([s.lat,s.lon],z,{animate:!calmo}))}
+ chaveDia='';tudo()}
+function diz(t,ms=5000,bt){const a=$('aviso');a.textContent=t;if(bt){const b=document.createElement('button');b.textContent=bt[0];b.onclick=bt[1];a.append(b)}a.hidden=!t;clearTimeout(diz.t);if(t&&ms)diz.t=setTimeout(()=>a.hidden=true,ms)}
+
+/* ---------- localização: até 5 km do mar fixa o ponto da costa; além disso, o porto mais próximo ---------- */
+const mover=f=>map._animatingZoom?map.once('zoomend',()=>setTimeout(f)):f();
+function costa(la,lo){const kx=111.32*Math.cos(la*rad),ky=110.57;let m=1e9,q=null;for(const r of COSTA)for(let i=1;i<r.length;i++){const ax=(r[i-1][0]-lo)*kx,ay=(r[i-1][1]-la)*ky,bx=(r[i][0]-lo)*kx,by=(r[i][1]-la)*ky,dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1))),x=ax+t*dx,y=ay+t*dy,d=x*x+y*y;if(d<m){m=d;q=[la+y/ky,lo+x/kx]}}return{d:Math.sqrt(m),la:q[0],lo:q[1]}}
+const kmt=d=>d<10?d.toFixed(1).replace('.',','):Math.round(d).toLocaleString('pt-BR');
+function fixa(la,lo,quem,auto){const c=costa(la,lo),s=c.d<=5?deCoord(c.la,c.lo):null,p=perto(la,lo).e;eu={la,lo,n:quem};
+ escolhe(s||deEst(p),false,auto);if(auto)try{history.replaceState(null,'',location.pathname+location.search)}catch{}const a=[S.sel.lat,S.sel.lon];
+ if(map)mover(()=>{const o={animate:!calmo&&!auto};if(s)map.fitBounds([a,[la,lo]],{paddingTopLeft:[70,80],paddingBottomRight:[70,70],maxZoom:11,...o});else if(km(la,lo,...a)<700)map.fitBounds([a,[la,lo]],{paddingTopLeft:[70,90],paddingBottomRight:[90,60],maxZoom:10,...o});else map.setView(a,8,o);rotulos()})
+ const q=quem==='Você'?'Você está':quem+' fica';diz(s?`${q} a ${kmt(c.d)} km do mar. Mostrando o ponto mais próximo: ${s.nome.replace('Perto de ','perto de ')}.`:`${q} a ${kmt(c.d)} km do mar. Mostrando o porto mais próximo: ${p.nome}.`,8000)}
+function semLocal(pediu){let c=null;try{c=JSON.parse(localStorage.cidade)}catch{}if(c&&!pediu)return fixa(c.la,c.lo,c.n,true);
+ diz('Não consegui ler a localização deste aparelho aqui. Diga a sua cidade e eu acho o ponto mais próximo.',pediu?0:15000,['Digitar minha cidade',()=>{diz('');pedeCidade=true;$('busca').placeholder='Digite a sua cidade';$('busca').focus()}])}
+function localiza(pediu){const b=document.querySelector('.perto'),fim=()=>{clearTimeout(t);b?.setAttribute('aria-busy',false)};let feito=false;b?.setAttribute('aria-busy',true);
+ const falha=()=>{if(feito)return;feito=true;fim();if(pediu||!mexeu)semLocal(pediu)},t=setTimeout(falha,20000);
+ if(!navigator.geolocation)return falha();
+ try{navigator.geolocation.getCurrentPosition(p=>{feito=true;fim();if(pediu||!mexeu)fixa(p.coords.latitude,p.coords.longitude,'Você',true)},falha,{timeout:15000,maximumAge:300000})}catch{falha()}}
+
+/* ---------- API ao vivo (só na cópia hospedada fora do Claude) ---------- */
+const visto={};let esperaApi=0;
+function conferApi(){const f=$('fonte');if(!API)return;f.hidden=false;const e=est(),d=new Date(diaDe(loc())*MIN),y=d.getUTCFullYear(),m=d.getUTCMonth(),c=e.id+y+'-'+m;if(visto[c]){f.textContent=visto[c];return}
+ f.textContent='Consultando a API…';clearTimeout(esperaApi);esperaApi=setTimeout(async()=>{try{const n=new Date(Date.UTC(y,m+1,0)).getUTCDate(),r=await fetch(`https://tabuamare.api.br/api/v2/tabua-mare/${e.ids[y]||e.id}/${m+1}/[${Array.from({length:n},(_,i)=>i+1)}]?year=${y}`);if(!r.ok)throw Error(r.status);
+  const N=[];for(const k of (await r.json()).data[0].months[0].days)for(const h of k.hours){const[a,b]=h.hour.split(':').map(Number);N.push([Date.UTC(y,m,k.day,a,b)/MIN,Math.round(h.level*100)])}if(N.length<n*2)throw Error('mês incompleto');N.sort((a,b)=>a[0]-b[0]);
+  const s=D[y][e.id],a=Date.UTC(y,m,1)/MIN,z=Date.UTC(y,m+1,1)/MIN,J=[...s.t].map((t,i)=>[t,s.v[i]]),O=J.filter(x=>x[0]>=a&&x[0]<z),igual=O.length===N.length&&O.every((x,i)=>x[0]===N[i][0]&&x[1]===N[i][1]);
+  visto[c]=`API consultada às ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}: ${igual?'tábua do mês igual à gravada no portal':'tábua do mês atualizada'}.`;
+  if(!igual){const T=[...J.filter(x=>x[0]<a||x[0]>=z),...N].sort((p,q)=>p[0]-q[0]);s.t=Float64Array.from(T,x=>x[0]);s.v=Int16Array.from(T,x=>x[1]);delete faixaCache[e.id+y];chaveDia='';tudo()}
+  conferApi()}catch(x){console.warn('API',x);f.textContent='A API não respondeu agora. Usando a tábua gravada no portal.'}},500)}
+
+/* ---------- desenho do painel ---------- */
+async function tudo(){ if(!S.sel)return;const e=est();let M=loc(),y=ano(M);
+ if(y<ANOS[0]||y>ANOS[2]){S.vivo=false;S.u=(y<ANOS[0]?Date.UTC(2025,0,1,12):Date.UTC(2027,11,31,12))/MIN-e.tz*60;M=loc();y=ano(M);diz('As tábuas carregadas vão de 2025 a 2027.')}
+ if(!D[y]){diz('Carregando '+y+'…',0);try{await carrega(y)}catch{diz('Não consegui carregar as tábuas de '+y+'. Recarregue a página.',0);return}diz('');M=loc();if(ano(M)!==y)return tudo()}
+ const M0=diaDe(M),c=S.sel.est+S.sel.nome+M0;if(c!==chaveDia){chaveDia=c;cabeca();grafico();tabela(M0);mes(M0);lista();rotulos();conferApi()}
+ cursor()}
+function cabeca(){const s=S.sel,e=est();$('nome').textContent=s.nome;
+ $('ref').textContent=s.km?`${s.mun?s.mun+', ':''}${s.uf}. Estação de referência: ${e.nome}, a ${s.km<10?s.km.toFixed(1).replace('.',','):Math.round(s.km)} km.`+(s.km>60?' Longe: trate o horário como aproximado.':''):`${e.sub}, ${UFS[e.uf][0]}`;
+ regua()}
+let Yr=()=>0,Hr=0;
+function regua(){const e=est(),s=$('regua');s.innerHTML='';const H=Hr=s.getBoundingClientRect().height||290,lo=Math.min(e.min,0)-e.max*.08,hi=e.max*1.06;Yr=v=>H-8-(v-lo)/(hi-lo)*(H-16);
+ const am=hi-lo,ps=am>420?50:am>220?20:10,nu=am>420?100:am>120?50:20;let g='';
+ for(let v=Math.ceil(lo/ps)*ps;v<=hi;v+=ps){const y=Yr(v),h=Math.max(2,(Yr(0)-Yr(ps))/2);g+=`<rect class="mk" x="38" y="${y-h/2}" width="${v%nu?10:17}" height="${h}"/>`;if(!(v%nu))g+=`<text x="85" y="${y+4.5}" text-anchor="end">${fm(v,nu===100?0:1)}</text>`}
+ const on=w=>{let p=`M0 0`;for(let x=0;x<156;x+=52)p+=`q13 ${-w} 26 0t26 0`;return p+`V${H*2}H0z`};
+ s.innerHTML=`<g id="rAg"><path class="on" d="${on(9)}"/><path class="ag" d="${on(4)}"/></g><rect class="hs" x="37" y="-4" width="52" height="${H+8}"/>${g}<g id="rTr" opacity=".38" style="pointer-events:none"><rect class="ag" x="37.5" width="51" y="0" height="${H*2}"/></g><g id="rEx"></g>`;
+ const L=doDia(e.id,diaDe(loc())).filter(x=>x.k!=='meio');$('rEx').innerHTML=L.map(x=>`<path class="ex" d="M90 ${Yr(x.v)}h13"/>`).join('')}
+let G={};
+function curvaPts(id,M0){const y=ano(M0),P=[],ts=new Set(doDia(id,M0).map(e=>e.t));for(let m=0;m<=1440;m+=10)ts.add(M0+m);for(const t of [...ts].sort((a,b)=>a-b)){const n=nivel(id,Math.min(t,M0+1439.9),y);P.push([t,n?n.h:null])}return P}
+function grafico(){const e=est(),g=$('graf'),W=g.clientWidth||340,H=230,l=34,r=6,t=34,b=26,M0=diaDe(loc()),lo=Math.min(0,e.min),hi=e.max,X=M=>l+(M-M0)/1440*(W-l-r),Y=v=>H-b-(v-lo)/(hi-lo)*(H-t-b);G={W,H,l,r,M0,X,Y};
+ const P=curvaPts(e.id,M0);let p='',a='',ini=null;P.forEach(([m,v],i)=>{if(v===null){if(ini!==null){a+=`L${X(P[i-1][0])} ${Y(lo)}L${X(ini)} ${Y(lo)}z`;ini=null}return}const q=`${X(m).toFixed(1)} ${Y(v).toFixed(1)}`;if(ini===null){ini=m;p+='M'+q;a+='M'+q}else{p+='L'+q;a+='L'+q}});if(ini!==null)a+=`L${X(M0+1440)} ${Y(lo)}L${X(ini)} ${Y(lo)}z`;
+ const am=hi-lo,ps=am>500?200:am>220?100:am>100?50:20;let s='';const [na,po]=sol(S.sel.lat,S.sel.lon,M0,e.tz);
+ s+=`<rect class="nt" x="${l}" y="${t-28}" width="${X(na)-l}" height="${H-b-t+28}"/><rect class="nt" x="${X(po)}" y="${t-28}" width="${W-r-X(po)}" height="${H-b-t+28}"/>`;
+ for(let v=Math.ceil(lo/ps)*ps+0;v<=hi;v+=ps)s+=`<path class="gr" d="M${l} ${Y(v)}H${W-r}"/><text x="${l-6}" y="${Y(v)+4.5}" text-anchor="end">${fm(v,ps<100?1:0)}</text>`;
+ for(let h=0;h<=24;h+=6)s+=`<text x="${X(M0+h*60)}" y="${H-7}" text-anchor="${h===24?'end':h?'middle':'start'}">${h} h</text>`;
+ s+=`<path class="ar" d="${a}"/><path class="nm" d="M${l} ${Y(e.nm)}H${W-r}"/><path class="li" d="${p}"/>`;
+ const ocup=[],bol=[];for(const x of doDia(e.id,M0)){const cx=X(x.t),cy=Y(x.v);bol.push([cx,cy]);s+=`<circle class="pt" cx="${cx}" cy="${cy}" r="5"/>`;if(x.k==='meio')continue;const ty=x.k==='alta'?cy-12:Math.min(cy+21,H-b-3),tx=Math.max(l+20,Math.min(W-r-20,cx));if(ocup.some(o=>Math.abs(o[0]-tx)<46&&Math.abs(o[1]-ty)<17))continue;ocup.push([tx,ty]);const lado=x.k==='baixa'&&cy+21>H-b-3;s+=`<text class="h" x="${tx}" y="${lado?cy-11:ty}" text-anchor="middle">${hm(x.t)}</text>`}
+ const lv=(a,b)=>ocup.every(o=>o[0]+20<a||o[0]-20>b||Math.abs(o[1]-Y(e.nm)+6)>17)&&bol.every(o=>o[0]+6<a||o[0]-6>b||Math.abs(o[1]-Y(e.nm)+10)>14),livre=lv(l,l+125),dir=lv(W-r-125,W);
+ s+=`${livre||dir?`<text x="${livre?l+6:W-r-4}" y="${Y(e.nm)-6}" text-anchor="${livre?'start':'end'}">nível médio ${fm(e.nm)} m</text>`:''}<g id="cur"><path class="cl" d="M0 ${t-28}V${H-b}"/><circle class="cd" r="7"/></g>`;g.innerHTML=s}
+function cursor(){const e=est(),M=loc(),y=ano(M),n=nivel(e.id,M,y),ag=S.vivo;
+ $('quando').textContent=ag?`Agora, ${fmt(M,{hour:'2-digit',minute:'2-digit',second:'2-digit'})} no horário local`:`Previsto para ${fmt(M,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}, ${hm(M)}`;
+ $('valor').innerHTML=n?`${fm(Math.round(n.h))}<small>m</small>`:'<small>sem dado</small>';
+ if(n){const tx=Math.round(Math.abs(n.tx)),j=n.i+1;$('rumo').innerHTML=`<svg viewBox="0 0 10 10"><path d="${n.sobe?'M5 0l5 9H0z':'M5 10L0 1h10z'}"/></svg>`+(n.f>.93?'Quase parada, perto da virada':n.f<.07?(n.sobe?'Começando a encher':'Começando a vazar'):`${n.sobe?'Enchendo':'Vazando'}, ${tx<1?'menos de 1':tx} cm por hora`);
+  let q=j;while(q<n.s.t.length-1&&tipo(n.s,q)==='meio')q++;$('prox').textContent=`${NOME[tipo(n.s,q)]} às ${hm(n.s.t[q])}, com ${fm(n.s.v[q])} m, ${ag?'daqui a '+dur(n.s.t[q]-M):dur(n.s.t[q]-M)+' depois'}`;
+  const Y0=Yr(n.h);$('rAg').setAttribute('transform',`translate(0 ${Y0})`);$('rTr').setAttribute('transform',`translate(0 ${Y0})`);$('regua').setAttribute('aria-label',`Régua de maré marcando ${fm(Math.round(n.h))} metros`)}
+ else{$('rumo').textContent='A tábua não traz este intervalo';$('prox').textContent='';$('rAg').setAttribute('transform',`translate(0 ${Hr*2})`);$('rTr').setAttribute('transform',`translate(0 ${Hr*2})`)}
+ const c=$('cur');if(c&&n){c.style.display='';const x=G.X(M);c.firstChild.setAttribute('transform',`translate(${x} 0)`);c.lastChild.setAttribute('cx',x);c.lastChild.setAttribute('cy',G.Y(n.h))}else if(c)c.style.display='none';
+ const C=$('curva'),m=Math.floor(M-G.M0);C.setAttribute('aria-valuenow',m);C.setAttribute('aria-valuetext',`${hm(M)}, ${n?fm(Math.round(n.h))+' metros':'sem dado'}`);
+ $('vivo').setAttribute('aria-pressed',ag);const d=iso(M);if($('dia').value!==d&&document.activeElement!==$('dia'))$('dia').value=d;$('ant').disabled=d==='2025-01-01';$('seg').disabled=d==='2027-12-31';
+ let pr=null;for(const tr of $('tabua').rows){const f=+tr.dataset.t>M&&!pr;tr.className=f&&ag?'seg':'';if(f)pr=tr}
+ todas(y)}
+function todas(y){for(const e of EST){const n=nivel(e.id,S.u+e.tz*60,y),p=n?Math.max(0,Math.min(100,(n.h-e.min)/(e.max-e.min)*100)).toFixed(0)+'%':'0%',t=n?`${fm(Math.round(n.h))} m ${n.sobe?'▲':'▼'}`:'sem dado';
+ const m=marc[e.id];if(m&&m.t!==t+p){m.t=t+p;m.i.style.setProperty('--p',p);m.s.textContent=t}
+ const li=linhas[e.id];if(li&&li.t!==t+p){li.t=t+p;li.i.style.setProperty('--p',p);li.n.textContent=t}
+ if(li&&n){const j=n.i+1,x=`${NOME[tipo(n.s,j)].toLowerCase()} ${hm(n.s.t[j])}`;if(li.x!==x)li.s.textContent=li.x=x}}}
+function tabela(M0){const e=est(),L=doDia(e.id,M0);$('tabua').innerHTML=L.map(x=>`<tr data-t="${x.t}"><td class="hr">${hm(x.t)}</td><td>${NOME[x.k]}</td><td>${fm(x.v)} m</td></tr>`).join('')||'<tr><td>Sem marés nesta data.</td></tr>';
+ const v=L.map(x=>x.v),a=v.length?Math.max(...v)-Math.min(...v):0,F=faixas(e.id,ano(M0)),q=F.filter(f=>f<a).length/F.length;
+ $('fAmp').textContent=`${fm(a)} m, ${q<.33?'maré morta':q>.67?'maré viva':'média'}`;$('fMed').textContent=`${fm(e.nm)} m, linha tracejada`;$('fLua').textContent=faseNome(lua(M0+720-e.tz*60));
+ const[na,po]=sol(S.sel.lat,S.sel.lon,M0,e.tz);$('fSol').textContent=`${hm(na)} às ${hm(po)}`;
+ const d=new Date(M0*MIN),y=ano(M0);$('api').href=`https://tabuamare.api.br/api/v2/tabua-mare/${e.ids[y]||e.id}/${d.getUTCMonth()+1}/%5B${d.getUTCDate()}%5D?year=${y}`}
+function mes(M0){const e=est(),d=new Date(M0*MIN),y=d.getUTCFullYear(),m=d.getUTCMonth(),z=Date.UTC(y,m,1)/MIN,n=new Date(Date.UTC(y,m+1,0)).getUTCDate(),lo=Math.min(0,e.min),am=e.max-lo;let hB='',hE='',hL='',mx=null,mn=null;
+ for(let i=0;i<n;i++){const t=z+i*1440,L=doDia(e.id,t),v=L.map(x=>x.v),a=Math.max(...v),b=Math.min(...v);for(const x of L){if(!mx||x.v>mx.v)mx=x;if(!mn||x.v<mn.v)mn=x}
+  hB+=`<button data-t="${t}" aria-label="${fmt(t,{weekday:'long',day:'numeric',month:'long'})}: de ${fm(b)} a ${fm(a)} m" ${t===M0?'aria-current="date"':''}><i style="bottom:${(b-lo)/am*100}%;top:${(e.max-a)/am*100}%"></i></button>`;
+  hE+=`<span>${i===0||(i+1)%5===0&&i<29||i===29?i+1:''}</span>`;
+  const q0=Math.floor(lua(t-e.tz*60)/90),q1=Math.floor(lua(t+1440-e.tz*60)/90);hL+=`<span>${q0!==q1?gLua(q1):''}</span>`}
+ $('mesNome').textContent=fmt(M0,{month:'long',year:'numeric'}).replace(/^./,c=>c.toUpperCase());$('barras').innerHTML=hB;$('eixo').innerHTML=hE;$('luas').innerHTML=hL;
+ const qd=x=>`dia ${new Date(x.t*MIN).getUTCDate()} às ${hm(x.t)}`;mes.txt=`Maré mais alta: ${fm(mx.v)} m, ${qd(mx)}. Mais baixa: ${fm(mn.v)} m, ${qd(mn)}.`;$('leitura').textContent=mes.txt;
+ $('mAnt').disabled=y===ANOS[0]&&m===0;$('mSeg').disabled=y===ANOS[2]&&m===11}
+const gLua=q=>{const c='<circle cx="7" cy="7" r="6" fill="var(--papel)" stroke="var(--tinta)" stroke-width="1.5"/>';return `<svg viewBox="0 0 14 14">${c}${q===0?'<circle cx="7" cy="7" r="6" fill="var(--tinta)"/>':q===1?'<path d="M7 1a6 6 0 0 1 0 12z" fill="var(--tinta)"/>':q===3?'<path d="M7 1a6 6 0 0 0 0 12z" fill="var(--tinta)"/>':''}</svg>`};
+let linhas={};
+function escopo(){const u=$('estado').value,r=$('regiao').value;return u?[EST.filter(e=>e.uf===u),UFS[u][0]]:r?[EST.filter(e=>UFS[e.uf][1]===r),'região '+REG[r][0]]:[EST,'todo o litoral']}
+function lista(){const[L,n]=escopo(),c=L.map(e=>e.id)+'|'+S.sel.est;if(lista.c===c)return;lista.c=c;$('listaTit').textContent=(L.length===1?'Estação: ':'Estações: ')+n;linhas={};
+ const o=Object.keys(UFS);$('lista').innerHTML=[...L].sort((a,b)=>o.indexOf(a.uf)-o.indexOf(b.uf)).map(e=>`<li><button data-id="${e.id}" ${e.id===S.sel.est?'aria-current="true"':''}><i></i><strong>${esc(e.nome)}</strong><span class="n num"></span><small>${esc(e.sub)}, ${e.uf}</small><small class="s num"></small></button></li>`).join('');
+ for(const b of $('lista').querySelectorAll('button'))linhas[b.dataset.id]={i:b.querySelector('i'),n:b.querySelector('.n'),s:b.querySelector('.s')}}
+
+/* ---------- mapa ---------- */
+const sonda=document.createElement('i');sonda.hidden=true;document.body.append(sonda);const cor=v=>{sonda.style.color=`var(${v})`;return getComputedStyle(sonda).color};
+let gEst,gRot,gSel;
+function mapaInicia(F){
+ map=L.map('mapa',{preferCanvas:true,zoomSnap:.5,minZoom:3,maxZoom:12,zoomControl:false,maxBounds:[[-48,-80],[17,-15]],maxBoundsViscosity:.8,renderer:L.canvas({padding:.4})}).setView([-5.8,-36.4],7);
+ L.control.zoom({position:'topright',zoomInTitle:'Aproximar',zoomOutTitle:'Afastar'}).addTo(map);const pm=L.control({position:'topright'});pm.onAdd=()=>{const b=L.DomUtil.create('button','perto leaflet-control');b.type='button';b.title='Perto de mim';b.setAttribute('aria-label','Mostrar a maré perto de mim');b.innerHTML='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5"/></svg>';L.DomEvent.disableClickPropagation(b);b.onclick=()=>localiza(true);return b};pm.addTo(map);map.attributionControl.setPrefix('').addAttribution('Costa: GSHHG. Divisas: IBGE');
+ const por=k=>F.filter(f=>f.properties.k===k),cam=(k,o)=>L.geoJSON(por(k),{interactive:false,style:o});
+ const c=[['terra',()=>({stroke:true,weight:map.getZoom()<6?8:16,color:cor('--raso'),fill:false,lineJoin:'round'})],['terra',()=>({weight:1.2,color:cor('--margem'),fillColor:cor('--terra'),fillOpacity:1})],['lago',()=>({weight:.8,color:cor('--margem'),fillColor:cor('--mar'),fillOpacity:1})],['uf',()=>({weight:1,color:cor('--divisa'),dashArray:'5 4'})],['pais',()=>({weight:1.6,color:cor('--margem')})]].map(([k,e])=>({l:cam(k,e()).addTo(map),e}));
+ pintar=()=>c.forEach(x=>x.l.setStyle(x.e()));let zz=0;map.on('zoomend',()=>{const f=map.getZoom()<6;if(f!==zz){zz=f;c[0].l.setStyle(c[0].e())}});
+ gRot=L.layerGroup().addTo(map);gEst=L.layerGroup().addTo(map);gSel=L.layerGroup().addTo(map);
+ for(const e of EST){const m=L.marker([e.lat,e.lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'est',iconSize:[0,0],html:`<i></i><b>${esc(e.nome)}<span></span></b>`})}).addTo(gEst),x=m.getElement();marc[e.id]={m,el:x,i:x.querySelector('i'),s:x.querySelector('span')}}
+ map.on('moveend zoomend resize',rotulos);
+ map.on('click',v=>{const p=v.containerPoint;let b=null,bd=24;for(const e of EST){const q=map.latLngToContainerPoint([e.lat,e.lon]),d=Math.hypot(q.x-p.x,q.y-p.y);if(d<bd){bd=d;b=e}}
+  if(b)return escolhe(deEst(b));const s=deCoord(v.latlng.lat,v.latlng.lng);s?escolhe(s):diz('Esse ponto fica longe do litoral. Toque mais perto da costa.')})}
+const tela=document.createElement('canvas').getContext('2d');const larg=(t,f)=>{tela.font=f+' Archivo,Arial,sans-serif';return tela.measureText(t).width};
+function rotulos(){if(!map||!S.sel||!map._loaded)return;const z=map.getZoom(),B=map.getBounds().pad(.05),sz=map.getSize(),cx=[];const bate=b=>cx.some(c=>b[0]<c[2]&&b[2]>c[0]&&b[1]<c[3]&&b[3]>c[1]);const px=(a,o)=>map.latLngToContainerPoint([a,o]);
+ const u=$('estado').value,V=EST.filter(e=>B.contains([e.lat,e.lon])).sort((a,b)=>(b.id===S.sel.est)-(a.id===S.sel.est)||(b.uf===u)-(a.uf===u)||(UFS[b.uf][2]===b.id)-(UFS[a.uf][2]===a.id));
+ for(const e of V){const p=px(e.lat,e.lon);cx.push([p.x-10,p.y-10,p.x+10,p.y+10])}
+ if(eu){const p=px(eu.la,eu.lo);cx.push([p.x-18-larg(eu.n,'700 14px'),p.y-11,p.x+11,p.y+11])}
+ if(S.sel.km){const p=px(S.sel.lat,S.sel.lon),w=larg(S.sel.nome,'700 15px');cx.push([p.x-12,p.y-12,p.x+20+w,p.y+12])}
+ cx.push([0,sz.y-48,220,sz.y],[sz.x-54,0,sz.x,150]);
+ for(const e of EST){const m=marc[e.id];m.el.classList.toggle('sel',e.id===S.sel.est);m.el.classList.add('so');m.el.classList.remove('esq','cima')}
+ for(const e of V){const p=px(e.lat,e.lon),m=marc[e.id],w=Math.max(larg(e.nome,'700 14px'),66)+6;const o=e.id===S.sel.est?19:13,d=[p.x+o,p.y-17,p.x+o+w,p.y+17],l=[p.x-o-w,p.y-17,p.x-o,p.y+17];
+  if(d[2]<sz.x-2&&!bate(d)){cx.push(d);m.el.classList.remove('so')}else if(l[0]>2&&!bate(l)){cx.push(l);m.el.classList.remove('so');m.el.classList.add('esq')}else if(e.id===S.sel.est&&!S.sel.km){cx.push([p.x-w/2,p.y-54,p.x+w/2,p.y-16]);m.el.classList.remove('so');m.el.classList.add('cima')}}
+ gRot.clearLayers();const poe=(a,o,h)=>L.marker([a,o],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[0,0],html:h})}).addTo(gRot);
+ if(z<=8)for(const k in UFS){const[n,,,a,o]=UFS[k],p=px(a,o),t=z>=6.5?n:k,w=larg(t,'700 17px')/2;const b=[p.x-w,p.y-10,p.x+w,p.y+10];if(!bate(b)&&z>=4){cx.push(b);poe(a,o,`<span class="uf">${t}</span>`)}}
+ if(z<7){const o=z<4.5?[-27,-33]:z<5.5?[-14,-30]:[-10,-33],p=px(...o);if(!bate([p.x-70,p.y-12,p.x+70,p.y+12])&&p.x+70<sz.x)poe(...o,'<span class="oceano">Oceano Atlântico</span>')}
+ if(z>=8){let n=0;const Q=PTS.filter(p=>B.contains([p.lat,p.lon])&&p.n!==S.sel.nome&&(z>=9||p.t==='m')).sort((a,b)=>(b.c||0)-(a.c||0)||(a.t==='m')-(b.t==='m')||a.n.length-b.n.length);
+  for(const q of Q){if(n>45)break;const p=px(q.lat,q.lon),w=larg(q.n,'400 13px')+6,d=[p.x-3,p.y-9,p.x+8+w,p.y+9],l=[p.x-8-w,p.y-9,p.x+3,p.y+9];const e=d[2]<sz.x&&!bate(d)?d:l[0]>0&&!bate(l)?l:null;if(!e)continue;cx.push(e);n++;poe(q.lat,q.lon,`<span class="lugar${e===l?' esq':''}">${esc(q.n)}</span>`)}}
+ gSel.clearLayers();if(eu)L.marker([eu.la,eu.lo],{interactive:false,keyboard:false,icon:L.divIcon({className:'est',iconSize:[0,0],html:`<span class="voce"></span><b style="left:auto;right:14px;top:-9px">${esc(eu.n)}</b>`})}).addTo(gSel);if(S.sel.km){const e=est();L.polyline([[S.sel.lat,S.sel.lon],[e.lat,e.lon]],{interactive:false,color:cor('--magenta'),weight:2,dashArray:'3 6'}).addTo(gSel);L.marker([S.sel.lat,S.sel.lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'est',iconSize:[0,0],html:`<span class="alvo"></span><b style="left:17px;top:-9px;font-size:15px">${esc(S.sel.nome)}</b>`})}).addTo(gSel)}}
+function enquadra(ini){const u=$('estado').value,r=$('regiao').value,P=[...PTS,...EST].filter(p=>(!u||p.uf===u)&&(!r||UFS[p.uf][1]===r)&&p.lon<-34.5).map(p=>[p.lat,p.lon]);mover(()=>map.fitBounds(L.latLngBounds(P),{padding:[26,34],maxZoom:10,animate:!calmo&&!ini}))}
+
+/* ---------- controles ---------- */
+function estados(){const r=$('regiao').value,v=$('estado').value;$('estado').innerHTML='<option value="">Todos</option>'+Object.entries(UFS).filter(([,x])=>!r||x[1]===r).sort((a,b)=>a[1][0].localeCompare(b[1][0],'pt-BR')).map(([k,x])=>`<option value="${k}">${x[0]}</option>`).join('');$('estado').value=v;if($('estado').selectedIndex<0)$('estado').value=''}
+const vai=(u,vivo)=>{S.u=u;S.vivo=!!vivo;tudo()}, para=()=>{cancelAnimationFrame(tocando);tocando=0;$('tocar').textContent='Animar o dia'};
+const LIM=[Date.UTC(2025,0,1)/MIN,Date.UTC(2028,0,1)/MIN-1];
+const aoDia=d=>{para();const M=loc(),n=Math.max(LIM[0],Math.min(LIM[1],d+(M-diaDe(M))));vai(n-est().tz*60)};
+function liga(){
+ $('regiao').innerHTML='<option value="">Brasil inteiro</option>'+Object.entries(REG).map(([k,x])=>`<option value="${k}">${x[0]}</option>`).join('');estados();
+ $('regiao').onchange=()=>{$('estado').value='';estados();const r=$('regiao').value;if(r&&UFS[S.sel.uf][1]!==r){escolhe(deEst(E[REG[r][1]]));$('estado').value=''}chaveDia='';enquadra();tudo()};
+ $('estado').onchange=()=>{const u=$('estado').value;if(u&&S.sel.uf!==u){escolhe(deEst(E[UFS[u][2]]))}else{chaveDia='';tudo()}enquadra()};
+ $('vivo').onclick=()=>{para();vai(Date.now()/MIN,true)};
+ $('ant').onclick=()=>aoDia(diaDe(loc())-1440);$('seg').onclick=()=>aoDia(diaDe(loc())+1440);
+ $('dia').onchange=()=>{const v=$('dia').value;if(!/^\d{4}-\d\d-\d\d$/.test(v))return;const[y,m,d]=v.split('-').map(Number);if(y<2025||y>2027)return diz('As tábuas carregadas vão de 2025 a 2027.');aoDia(Date.UTC(y,m-1,d)/MIN)};
+ const mm=s=>{const d=new Date(diaDe(loc())*MIN),y=d.getUTCFullYear(),m=d.getUTCMonth()+s,u=new Date(Date.UTC(y,m+1,0)).getUTCDate();aoDia(Date.UTC(y,m,Math.min(d.getUTCDate(),u))/MIN)};$('mAnt').onclick=()=>mm(-1);$('mSeg').onclick=()=>mm(1);
+ $('barras').onclick=v=>{const b=v.target.closest('button');if(b)aoDia(+b.dataset.t)};
+ const le=v=>{const b=v.target.closest('button');if(b)$('leitura').textContent=b.getAttribute('aria-label').replace(/^./,c=>c.toUpperCase())+'.'};$('barras').addEventListener('pointerover',v=>{if(v.pointerType==='mouse')le(v)});$('barras').addEventListener('focusin',le);$('barras').addEventListener('pointerleave',()=>$('leitura').textContent=mes.txt);
+ $('lista').onclick=v=>{const b=v.target.closest('button');if(b){escolhe(deEst(E[b.dataset.id]),true);if(innerWidth<900)scrollTo({top:0,behavior:calmo?'auto':'smooth'});else $('painel').scrollTo({top:0,behavior:calmo?'auto':'smooth'})}};
+ const C=$('curva');let pega=false;const ir=v=>{const r=$('graf').getBoundingClientRect();let m=Math.max(0,Math.min(1439,(v.clientX-r.left-G.l)/(G.W-G.l-G.r)*1440));const w=5/(G.W-G.l-G.r)*1440;for(const x of doDia(est().id,G.M0))if(Math.abs(x.t-G.M0-m)<w)m=x.t-G.M0;vai(G.M0+m-est().tz*60)};
+ C.addEventListener('pointerdown',v=>{para();pega=true;C.setPointerCapture(v.pointerId);ir(v)});C.addEventListener('pointermove',v=>{if(pega)ir(v)});for(const n of['pointerup','pointercancel'])C.addEventListener(n,()=>pega=false);
+ C.addEventListener('keydown',v=>{const p={ArrowLeft:-10,ArrowRight:10,ArrowDown:-10,ArrowUp:10,PageDown:-60,PageUp:60}[v.key];if(p===undefined)return;v.preventDefault();para();const m=Math.max(0,Math.min(1439,Math.round(loc()-G.M0)+p));vai(G.M0+m-est().tz*60)});
+ $('tocar').onclick=()=>{if(tocando)return para();$('tocar').textContent='Parar';const z=G.M0-est().tz*60,t0=performance.now();const q=t=>{const f=Math.max(0,(t-t0)/14000);if(f>=1)return para();S.vivo=false;S.u=z+f*1439;tudo();tocando=requestAnimationFrame(q)};tocando=requestAnimationFrame(q)};
+ $('copiar').onclick=async()=>{const M0=G.M0,e=est(),t=`Maré em ${S.sel.nome} (${S.sel.uf}), ${fmt(M0,{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}\n`+doDia(e.id,M0).map(x=>`${hm(x.t)}  ${NOME[x.k]}  ${fm(x.v)} m`).join('\n')+`\nEstação: ${e.nome}. Previsão astronômica da Marinha.`;try{await navigator.clipboard.writeText(t);$('copiar').textContent='Copiado'}catch{$('copiar').textContent='Não deu para copiar'}setTimeout(()=>$('copiar').textContent='Copiar tábua do dia',2200)};
+ busca();
+ const roG=new ResizeObserver(()=>{if(S.sel&&D[ano(loc())]&&$('graf').clientWidth!==G.W){grafico();cursor()}});roG.observe($('graf'));
+ const roR=new ResizeObserver(()=>{if(S.sel&&D[ano(loc())]&&Math.abs($('regua').getBoundingClientRect().height-Hr)>2){regua();cursor()}});roR.observe($('regua'));
+ const roM=new ResizeObserver(()=>map?.invalidateSize({pan:false}));roM.observe($('mapa'));
+ const tema=()=>{pintar();rotulos()};const mo=new MutationObserver(tema);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',tema);
+ addEventListener('hashchange',()=>{const s=doHash();if(s&&s.k!==S.sel.k)escolhe(s,true)});
+ document.fonts?.ready.then(()=>rotulos());
+ setInterval(()=>{if(S.vivo&&!document.hidden){S.u=Date.now()/MIN;tudo()}},1000)}
+function busca(){const I=$('busca'),U=$('sug');let R=[],k=-1;const idx=[...EST.map(e=>({q:plano(e.nome+' '+e.sub+' '+e.uf),n:e.nome,d:`estação, ${e.uf}`,f:()=>deEst(e),p:1})),...PTS.map(p=>({q:plano(`${p.n} ${p.mun||''} ${p.uf}`),n:p.n,d:p.t==='p'?`praia, ${p.mun===p.n?'':p.mun+' '}${p.uf}`:`município, ${p.uf}`,f:()=>dePt(p),p:0,c:p.t==='m'?{n:p.n,la:p.lat,lo:p.lon}:null}))];
+ const fecha=()=>{U.hidden=true;I.setAttribute('aria-expanded',false);I.removeAttribute('aria-activedescendant');k=-1};
+ const usa=r=>{fecha();I.value='';I.blur();I.placeholder='Praia, cidade, porto ou coordenada';if(pedeCidade&&r.c){pedeCidade=false;try{localStorage.cidade=JSON.stringify(r.c)}catch{}}if(r.longe)return fixa(r.c.la,r.c.lo,r.c.n);escolhe(r.f(),true)};
+ const todas=()=>MUNI||=json('municipios.json').then(L=>{for(const[n,u,la,lo]of L)idx.push({q:plano(n+' '+u),n,d:`município, ${u}`,c:{n,la,lo},longe:1});if(!U.hidden)mostra()}).catch(()=>{MUNI=null});
+ const mostra=()=>{const t=plano(I.value.trim());if(t.length<2)return fecha();const c=I.value.match(/^\s*(-?\d{1,2}(?:[.,]\d+)?)\s*[;,\s]\s*(-?\d{1,2}(?:[.,]\d+)?)\s*$/);
+  if(c){const s=deCoord(+c[1].replace(',','.'),+c[2].replace(',','.'));R=s?[{n:`${c[1]}, ${c[2]}`,d:s.nome,f:()=>s}]:[{n:'Coordenada longe do litoral',d:'',f:()=>null}]}
+  else R=idx.filter(x=>t.split(/\s+/).every(w=>x.q.includes(w))).sort((a,b)=>plano(b.n).startsWith(t)-plano(a.n).startsWith(t)||(a.longe||0)-(b.longe||0)||a.n.length-b.n.length).slice(0,12);
+  U.innerHTML=R.length?R.map((r,i)=>`<li role="option" id="op${i}" data-i="${i}" aria-selected="${i===k}"><span>${esc(r.n)}</span><small>${esc(r.d)}</small></li>`).join(''):'<li>Nada encontrado. Tente outro nome ou toque no mapa.</li>';U.hidden=false;I.setAttribute('aria-expanded',true)};
+ I.oninput=()=>{k=-1;mostra()};I.onfocus=()=>{todas();mostra()};I.onblur=()=>setTimeout(fecha,180);
+ I.onkeydown=v=>{if(v.key==='Escape')return fecha();if(v.key==='Enter'){const r=R[Math.max(k,0)];if(r&&!U.hidden){v.preventDefault();usa(r)}return}const s={ArrowDown:1,ArrowUp:-1}[v.key];if(!s||U.hidden||!R.length)return;v.preventDefault();k=(k+s+R.length)%R.length;[...U.children].forEach((l,i)=>l.setAttribute('aria-selected',i===k));U.children[k].scrollIntoView({block:'nearest'});I.setAttribute('aria-activedescendant','op'+k)};
+ U.onpointerdown=v=>v.preventDefault();U.onclick=v=>{const l=v.target.closest('[data-i]');if(l&&R[l.dataset.i])usa(R[l.dataset.i])}}
+function doHash(){const h=location.hash.slice(1);if(!h)return null;if(E[h])return deEst(E[h]);const p=PTS.find(p=>slug(p)===h);return p?dePt(p):null}
+
+/* ---------- início ---------- */
+async function inicia(g){try{
+  const[a,b,F]=await Promise.all([json('estacoes.json'),json('pontos.json'),json('mapa.json')]);EST=a;PTS=b;for(const e of EST)E[e.id]=e;COSTA=F.find(f=>f.properties.k==='terra').geometry.coordinates.map(p=>p[0]);
+  let s=g?.sel||doHash();const direto=!!s;if(!s)try{s=JSON.parse(localStorage.mare)}catch{}if(!s||!E[s.est])s=deEst(E.rn04);
+  if(g?.sel&&!g.vivo){S.u=g.u;S.vivo=false}
+  $('regiao').value='';liga();S.sel=s;$('estado').value=s.uf;
+  await carrega(Math.max(2025,Math.min(2027,ano(S.u+E[s.est].tz*60))));
+  if(window.L){mapaInicia(F);enquadra(true)}diz('');if(!window.L)diz('O mapa não carregou. Use a busca e os filtros.',0);
+  await tudo();if(!direto)localiza(false);window.claude?.hot?.snapshot?.(()=>({sel:S.sel,u:S.u,vivo:S.vivo}))
+ }catch(e){console.error(e);diz('Não consegui carregar os dados. Recarregue a página.',0)}}
+window.claude?.hot?.ready?window.claude.hot.ready(inicia):inicia(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
