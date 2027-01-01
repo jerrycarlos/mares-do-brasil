@@ -42,7 +42,21 @@ No `index.html`, o atributo `data-api="1"` da tag `<html>` liga a consulta à AP
 
 De 1º de janeiro de 2025 a 31 de dezembro de 2027. A base tem 7 lacunas em viradas de mês ou de ano, que aparecem como "sem dado".
 
-## Fontes e licenças
+## Licença de uso
+
+Copyright 2027 J.C.B. dos Santos Junior Tecnologia (J.J. Tecnologia).
+
+O código do portal usa a [PolyForm Noncommercial 1.0.0](LICENSE.md). Em resumo:
+
+- **Pode:** usar, copiar, modificar e distribuir para fins não comerciais, como uso pessoal, estudo e pesquisa. Instituições de ensino, órgãos públicos e organizações beneficentes, ambientais, de saúde e de segurança pública também podem.
+- **Ao distribuir:** inclua a licença, ou o endereço dela, e a linha `Required Notice` com o nome do titular.
+- **Não pode sem autorização:** uso comercial. Para pedir, abra uma [issue](https://github.com/jerrycarlos/mares-do-brasil/issues).
+
+O código é fornecido sem garantia. Este resumo só ajuda na leitura: o que vale é o texto da licença, em inglês.
+
+A licença cobre o código (`index.html`) e esta documentação. Os arquivos de dados (`.json`) seguem as licenças das fontes abaixo.
+
+## Fontes dos dados e licenças de terceiros
 
 - **Marés:** tábuas da Marinha do Brasil (DHN/CHM), extraídas pelo projeto [Tábua de Maré API](https://github.com/Ddiidev/tabua_mare_api), licença MIT.
 - **Linha de costa:** [GSHHG](https://www.soest.hawaii.edu/pwessel/gshhg), licença LGPL, simplificada para este mapa.
